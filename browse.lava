@@ -1,6 +1,7 @@
 {%- comment -%} Inputs {%- endcomment -%}
 {%- assign fileTypeId = ConfigurationRigging.FileTypeId -%}
 {%- assign keywordTypeId = ConfigurationRigging.KeywordsDefinedTypeId -%}
+{%- assign audienceTypeId = ConfigurationRigging.AudienceDefinedTypeId -%}
 {%- assign pageSize = ConfigurationRigging.PageSize | AsInteger | Default:48 -%}
 {%- assign thumbWidth = ConfigurationRigging.ThumbWidth | Default:480 -%}
 {%- assign stripWidth = ConfigurationRigging.StripWidth | Default:160 -%}
@@ -10,7 +11,23 @@
 {%- assign highResMinEdge = 1921 -%}
 {%- assign page = QueryString.page | AsInteger | Default:1 -%}
 {%- if page < 1 -%}{%- assign page = 1 -%}{%- endif -%}
-{%- assign q = QueryString.q | Trim | Default:'' -%}
+{%- comment -%} Apostrophes are dropped (they would break the sql tag's quoting); the SQL drops them from values too, so "men's" still matches {%- endcomment -%}
+{%- assign q = QueryString.q | Remove:"'" | RegExReplace:'[ ]+',' ' | Trim | Default:'' -%}
+
+{%- comment -%}
+    Search: up to 5 words, every word must match. scope picks the fields:
+    tags (default) = keywords + audience, keywords, audience, description, all (+ description, file name).
+    Keywords and audience match whole words ("men" never finds "women"); description and file name match anywhere.
+{%- endcomment -%}
+{%- assign scope = QueryString.scope | Default:'tags' -%}
+{%- assign scopeValues = 'tags,keywords,audience,description,all' | Split:',' -%}
+{%- unless scopeValues contains scope -%}{%- assign scope = 'tags' -%}{%- endunless -%}
+{%- assign words = q | Split:' ' -%}
+{%- assign w1 = words[0] | Default:'' -%}
+{%- assign w2 = words[1] | Default:'' -%}
+{%- assign w3 = words[2] | Default:'' -%}
+{%- assign w4 = words[3] | Default:'' -%}
+{%- assign w5 = words[4] | Default:'' -%}
 {%- assign keyword = QueryString.keyword | Trim | Default:'' -%}
 {%- assign audience = QueryString.audience | Trim | Default:'' -%}
 {%- assign sort = QueryString.sort | Default:'newest' -%}
@@ -31,7 +48,7 @@
 {%- assign take = pageSize | Plus:1 -%}
 
 {%- comment -%} Query: one extra row tells us whether another page exists {%- endcomment -%}
-{%- sql filetypeid:'{{ fileTypeId }}' keywordtypeid:'{{ keywordTypeId }}' q:'{{ q }}' keyword:'{{ keyword }}' audience:'{{ audience }}' sort:'{{ sort }}' deleted:'{{ deletedFlag }}' rating:'{{ rating }}' ratingop:'{{ ratingOp }}' offset:'{{ offset }}' take:'{{ take }}' -%}
+{%- sql filetypeid:'{{ fileTypeId }}' keywordtypeid:'{{ keywordTypeId }}' audiencetypeid:'{{ audienceTypeId }}' scope:'{{ scope }}' w1:'{{ w1 }}' w2:'{{ w2 }}' w3:'{{ w3 }}' w4:'{{ w4 }}' w5:'{{ w5 }}' keyword:'{{ keyword }}' audience:'{{ audience }}' sort:'{{ sort }}' deleted:'{{ deletedFlag }}' rating:'{{ rating }}' ratingop:'{{ ratingOp }}' view:'{{ view }}' offset:'{{ offset }}' take:'{{ take }}' -%}
 DECLARE @BinaryFileEntityTypeId int = (SELECT Id FROM EntityType WHERE Name = 'Rock.Model.BinaryFile');
 DECLARE @KeywordsAttributeId int = (
     SELECT Id FROM Attribute
@@ -48,32 +65,51 @@ DECLARE @RatingAttributeId int = (
     WHERE EntityTypeId = @BinaryFileEntityTypeId AND [Key] = 'Rating'
       AND EntityTypeQualifierColumn = 'BinaryFileTypeId'
       AND EntityTypeQualifierValue = CAST(@filetypeid AS varchar(10)));
+DECLARE @PublicAttributeId int = (
+    SELECT Id FROM Attribute
+    WHERE EntityTypeId = @BinaryFileEntityTypeId AND [Key] = 'IsPublic'
+      AND EntityTypeQualifierColumn = 'BinaryFileTypeId'
+      AND EntityTypeQualifierValue = CAST(@filetypeid AS varchar(10)));
 DECLARE @RatingFilter int = TRY_CAST(NULLIF(@rating, '') AS int);
+DECLARE @Words TABLE (W nvarchar(200));
+INSERT INTO @Words (W)
+SELECT v FROM (VALUES (@w1), (@w2), (@w3), (@w4), (@w5)) x(v) WHERE v <> '';
 
 SELECT bf.Id, bf.Guid, bf.FileName, bf.Description, bf.Width, bf.Height, bf.CreatedDateTime, bf.ModifiedDateTime,
        CASE WHEN ISNULL(bf.Width, 0) >= ISNULL(bf.Height, 0) THEN ISNULL(bf.Width, 0) ELSE ISNULL(bf.Height, 0) END AS LongEdge,
-       r.Rating
+       r.Rating,
+       COUNT(*) OVER () AS TotalCount
 FROM BinaryFile bf
 LEFT JOIN AttributeValue kw ON kw.AttributeId = @KeywordsAttributeId AND kw.EntityId = bf.Id
 LEFT JOIN AttributeValue aud ON aud.AttributeId = @AudienceAttributeId AND aud.EntityId = bf.Id
 LEFT JOIN AttributeValue rt ON rt.AttributeId = @RatingAttributeId AND rt.EntityId = bf.Id
+LEFT JOIN AttributeValue pub ON pub.AttributeId = @PublicAttributeId AND pub.EntityId = bf.Id
 CROSS APPLY (SELECT ISNULL(CAST(TRY_CAST(NULLIF(rt.Value, '') AS decimal(9, 2)) AS int), 0) AS Rating) r
 WHERE bf.BinaryFileTypeId = @filetypeid
   AND bf.IsTemporary = CAST(@deleted AS bit)
+  -- Insert from Gallery (view=picker) leaves out photos marked IsPublic No; the gallery shows them all
+  AND (@view <> 'picker' OR LOWER(LTRIM(RTRIM(ISNULL(pub.Value, '')))) NOT IN ('false', 'no', 'f', 'n', '0'))
   AND (@audience = '' OR ',' + ISNULL(aud.Value, '') + ',' LIKE '%,' + @audience + ',%')
   AND (@keyword = '' OR ',' + ISNULL(kw.Value, '') + ',' LIKE '%,' + @keyword + ',%')
   AND (@RatingFilter IS NULL
        OR (@ratingop = 'gte' AND r.Rating >= @RatingFilter)
        OR (@ratingop = 'eq'  AND r.Rating =  @RatingFilter)
        OR (@ratingop = 'lte' AND r.Rating <= @RatingFilter))
-  AND (@q = ''
-       OR bf.FileName LIKE '%' + @q + '%'
-       OR bf.Description LIKE '%' + @q + '%'
-       OR EXISTS (
-           SELECT 1 FROM DefinedValue dv
-           WHERE dv.DefinedTypeId = @keywordtypeid
-             AND dv.Value LIKE '%' + @q + '%'
-             AND ',' + ISNULL(kw.Value, '') + ',' LIKE '%,' + CAST(dv.Guid AS varchar(36)) + ',%'))
+  AND NOT EXISTS (
+      SELECT 1 FROM @Words w
+      WHERE NOT (
+           (@scope IN ('tags', 'keywords', 'all') AND EXISTS (
+               SELECT 1 FROM DefinedValue dv
+               WHERE dv.DefinedTypeId = @keywordtypeid
+                 AND ' ' + REPLACE(dv.Value, '''', '') + ' ' LIKE '% ' + w.W + ' %'
+                 AND ',' + ISNULL(kw.Value, '') + ',' LIKE '%,' + CAST(dv.Guid AS varchar(36)) + ',%'))
+        OR (@scope IN ('tags', 'audience', 'all') AND EXISTS (
+               SELECT 1 FROM DefinedValue dv
+               WHERE dv.DefinedTypeId = @audiencetypeid
+                 AND ' ' + REPLACE(dv.Value, '''', '') + ' ' LIKE '% ' + w.W + ' %'
+                 AND ',' + ISNULL(aud.Value, '') + ',' LIKE '%,' + CAST(dv.Guid AS varchar(36)) + ',%'))
+        OR (@scope IN ('description', 'all') AND REPLACE(bf.Description, '''', '') LIKE '%' + w.W + '%')
+        OR (@scope = 'all' AND REPLACE(bf.FileName, '''', '') LIKE '%' + w.W + '%')))
 ORDER BY
   CASE WHEN @deleted = '1' THEN bf.ModifiedDateTime END DESC,
   CASE WHEN @sort = 'name' THEN bf.FileName END ASC,
@@ -85,10 +121,19 @@ OFFSET CAST(@offset AS int) ROWS FETCH NEXT CAST(@take AS int) ROWS ONLY;
 {%- assign rowCount = results | Size -%}
 {%- assign hasMore = false -%}
 {%- if rowCount > pageSize -%}{%- assign hasMore = true -%}{%- endif -%}
-{%- capture nextUrl -%}^/photogallery/browse?page={{ page | Plus:1 }}&view={{ view }}&q={{ q | EscapeDataString }}&keyword={{ keyword | EscapeDataString }}&audience={{ audience | EscapeDataString }}&sort={{ sort | EscapeDataString }}&deleted={{ deletedFlag }}&rating={{ rating }}&ratingop={{ ratingOp }}{%- endcapture -%}
+{%- assign firstRow = results | First -%}
+{%- assign totalCount = firstRow.TotalCount | AsInteger | Default:0 -%}
+{%- comment -%} Page 1 updates the toolbar count (#wti-count in content.lava) out of band {%- endcomment -%}
+{%- capture countOob -%}
+{%- if page == 1 and view != 'picker' -%}
+<span id="wti-count" class="wti-count" hx-swap-oob="true">{{ totalCount | Format:'#,##0' }} {% if deleted %}deleted{% elsif totalCount == 1 %}photo{% else %}photos{% endif %}</span>
+{%- endif -%}
+{%- endcapture -%}
+{%- capture nextUrl -%}^/photogallery/browse?page={{ page | Plus:1 }}&view={{ view }}&q={{ q | EscapeDataString }}&scope={{ scope }}&keyword={{ keyword | EscapeDataString }}&audience={{ audience | EscapeDataString }}&sort={{ sort | EscapeDataString }}&deleted={{ deletedFlag }}&rating={{ rating }}&ratingop={{ ratingOp }}{%- endcapture -%}
 {%- capture sentinel -%}{%- if hasMore -%}<div class="wti-more" hx-get="{{ nextUrl }}" hx-trigger="intersect once" hx-swap="outerHTML"></div>{%- endif -%}{%- endcapture -%}
 
 {%- comment -%} Markup {%- endcomment -%}
+{{ countOob }}
 {%- if page == 1 and rowCount == 0 -%}
 <p class="wti-empty">{% if deleted %}No recently deleted images{% else %}No images match{% endif %}{% if rating != '' %} at this rating{% endif %}.</p>
 

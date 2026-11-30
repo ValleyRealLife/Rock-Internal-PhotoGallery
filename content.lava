@@ -8,7 +8,7 @@
         <div class="wti-filters" id="wti-filters">
             <span class="wti-search-wrap">
                 <input type="search" name="q" class="form-control wti-search"
-                       placeholder="Search name, description, keyword"
+                       placeholder="Search"
                        onkeydown="if (event.key === 'Enter') { event.preventDefault(); }"
                        hx-get="^/{{ appSlug }}/browse"
                        hx-trigger="input changed delay:300ms, search"
@@ -16,6 +16,17 @@
                        hx-include="#wti-filters">
                 <button type="button" class="wti-search-clear" aria-label="Clear search" title="Clear search">&times;</button>
             </span>
+            <select name="scope" class="form-control wti-scope" aria-label="Search in" title="Search in"
+                    hx-get="^/{{ appSlug }}/browse"
+                    hx-trigger="change"
+                    hx-target="#wti-grid"
+                    hx-include="#wti-filters">
+                <option value="tags">Keywords &amp; audience</option>
+                <option value="keywords">Keywords</option>
+                <option value="audience">Audience</option>
+                <option value="description">Description</option>
+                <option value="all">All</option>
+            </select>
             <div class="wti-rating-filter" id="wti-rating-filter" title="Filter by rating (click the selected star again to clear)"
                  hx-get="^/{{ appSlug }}/browse"
                  hx-trigger="change, wti:filter"
@@ -59,6 +70,7 @@
                        hx-include="#wti-filters">
                 <i class="fa fa-trash"></i> Recover
             </label>
+            <span id="wti-count" class="wti-count"></span>
         </div>
         <label class="btn btn-primary wti-upload-btn" for="wti-file-input">
             <i class="fa fa-upload"></i> Upload
@@ -69,10 +81,14 @@
     <div id="wti-queue" class="wti-queue" hidden></div>
 
     <div class="wti-body" id="wti-drop">
+        {%- comment -%} hx-disinherit: the paging sentinel and cards inside must not inherit hx-include.
+            The sentinel's URL already carries every filter; including #wti-filters again duplicated
+            the parameters (q=&q= reads as ","), so page 2 matched nothing. {%- endcomment -%}
         <div id="wti-grid" class="wti-grid"
              hx-get="^/{{ appSlug }}/browse"
              hx-trigger="load, wti:refresh"
-             hx-include="#wti-filters"></div>
+             hx-include="#wti-filters"
+             hx-disinherit="*"></div>
         <aside id="wti-detail" class="wti-detail"></aside>
     </div>
 
@@ -1037,6 +1053,8 @@
     color: var(--color-danger-strong, #d70015);
 }
 .wti-more { grid-column: 1 / -1; height: 1px; }
+.wti-scope { width: auto; flex: 0 0 auto; }
+.wti-count { align-self: center; white-space: nowrap; font-size: 13px; color: var(--color-interface-medium, #8b8ba7); }
 .wti-empty { grid-column: 1 / -1; color: var(--color-interface-medium, #8b8ba7); }
 
 /* Rating: badge on thumbnails (over the photo, so fixed light-on-dark colors) */

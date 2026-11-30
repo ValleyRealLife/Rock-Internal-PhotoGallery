@@ -8,7 +8,7 @@
  * visual editor, the panel replaces that image instead.
  *
  * Load it on every internal page with an HTML Content block (site Header zone):
- *   <script src="/Content/vrl_lava/PhotoGallery/picker.js?v=5" data-gallery-url="/page/123" defer></script>
+ *   <script src="/Content/vrl_lava/PhotoGallery/picker.js?v=6" data-gallery-url="/page/123" defer></script>
  * Bump ?v= after changing this file so browsers fetch the new copy.
  * data-gallery-url is optional; it adds an "Open gallery" link to the panel.
  *
@@ -166,7 +166,7 @@
             '<div class="wti-pk-head">' +
                 '<h4 class="wti-pk-title">' + (replacing ? 'Replace photo' : 'Insert photo') + '</h4>' +
                 '<div class="wti-pk-search">' +
-                    '<input type="search" class="form-control input-sm" data-pk="q" placeholder="Search name, description, keywords" aria-label="Search photos">' +
+                    '<input type="search" class="form-control input-sm" data-pk="q" placeholder="Search keywords & audience" aria-label="Search photos">' +
                     '<button type="button" class="wti-pk-clear is-hidden" data-pk="clear" aria-label="Clear search">&times;</button>' +
                 '</div>' +
                 '<select class="form-control input-sm" data-pk="ratingop" aria-label="Rating comparison">' +
@@ -577,7 +577,7 @@
         }).observe(document.body, { childList: true, subtree: true });
     }
 
-    window.wtiPicker = { version: 5 };
+    window.wtiPicker = { version: 6 };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', start);

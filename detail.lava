@@ -39,6 +39,10 @@ ORDER BY [Order], Value;
 {%- assign audRaw = binaryfile | Attribute:'Audience','RawValue' | Downcase -%}
 {%- assign ratingValue = binaryfile | Attribute:'Rating','RawValue' | AsDecimal | Default:0 | Floor | AsInteger -%}
 {%- if ratingValue < 0 or ratingValue > 5 -%}{%- assign ratingValue = 0 -%}{%- endif -%}
+{%- comment -%} IsPublic: shown on the external site unless explicitly No (blank = the default, Yes) {%- endcomment -%}
+{%- assign publicRaw = binaryfile | Attribute:'IsPublic','RawValue' | Trim | Downcase -%}
+{%- assign isPublic = true -%}
+{%- if publicRaw == 'false' or publicRaw == 'no' or publicRaw == 'f' or publicRaw == 'n' or publicRaw == '0' -%}{%- assign isPublic = false -%}{%- endif -%}
 {%- assign sizeMb = binaryfile.FileSize | DividedBy:1048576,1 -%}
 {%- capture imageUrl -%}/GetImage.ashx?guid={{ binaryfile.Guid }}{%- endcapture -%}
 
@@ -119,6 +123,16 @@ ORDER BY [Order], Value;
                 </label>
                 {%- endfor -%}
             </div>
+        </div>
+
+        <div class="form-group wti-public-field">
+            <span class="control-label">Website</span>
+            {%- comment -%} ispublicsent tells update.lava this form carried the checkbox (an unchecked box sends nothing) {%- endcomment -%}
+            <input type="hidden" name="ispublicsent" value="1">
+            <div class="checkbox">
+                <label><input type="checkbox" name="ispublic" value="True"{% if isPublic %} checked{% endif %}> Show on the website</label>
+            </div>
+            <p class="help-block">Unchecked: the photo stays in the gallery but is left out of the website's photo blocks and Insert from Gallery.</p>
         </div>
 
         <div id="wti-status">{% if saved %}<div class="wti-saved"><i class="fa fa-check"></i> Saved</div>{% elsif restored %}<div class="wti-saved"><i class="fa fa-check"></i> Recovered</div>{% endif %}</div>

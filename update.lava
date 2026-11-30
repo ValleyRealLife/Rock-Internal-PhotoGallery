@@ -7,13 +7,34 @@
 {%- assign keywordsIn = Form.keywords | Default:'' -%}
 {%- assign newKeywordsIn = Form.newkeywords | Trim | Default:'' -%}
 {%- assign audienceIn = Form.audience | Default:'' -%}
+{%- assign publicSent = Form.ispublicsent | Default:'' -%}
+{%- assign publicIn = Form.ispublic | Default:'' | Downcase -%}
 
-{%- comment -%} The file must belong to this File Type {%- endcomment -%}
+{%- comment -%} The file must belong to this File Type; also its current IsPublic value {%- endcomment -%}
 {%- sql guid:'{{ fileGuid }}' filetypeid:'{{ fileTypeId }}' return:'fileRows' -%}
-SELECT TOP 1 Id FROM BinaryFile
-WHERE Guid = TRY_CAST(@guid AS uniqueidentifier) AND BinaryFileTypeId = @filetypeid;
+SELECT TOP 1 bf.Id, ISNULL(av.Value, '') AS PublicValue
+FROM BinaryFile bf
+LEFT JOIN Attribute a ON a.[Key] = 'IsPublic'
+     AND a.EntityTypeId = (SELECT Id FROM EntityType WHERE Name = 'Rock.Model.BinaryFile')
+     AND a.EntityTypeQualifierColumn = 'BinaryFileTypeId'
+     AND a.EntityTypeQualifierValue = CAST(@filetypeid AS varchar(10))
+LEFT JOIN AttributeValue av ON av.AttributeId = a.Id AND av.EntityId = bf.Id
+WHERE bf.Guid = TRY_CAST(@guid AS uniqueidentifier) AND bf.BinaryFileTypeId = @filetypeid;
 {%- endsql -%}
 {%- assign fileRowCount = fileRows | Size -%}
+
+{%- comment -%}
+    IsPublic: from the details form's checkbox when the form carried it (ispublicsent);
+    otherwise (the upload's metadata save) keep the current value. Blank = Yes.
+{%- endcomment -%}
+{%- assign publicValue = 'True' -%}
+{%- if publicSent == '1' -%}
+    {%- if publicIn != 'true' -%}{%- assign publicValue = 'False' -%}{%- endif -%}
+{%- else -%}
+    {%- assign fileRow = fileRows | First -%}
+    {%- assign publicCurrent = fileRow.PublicValue | Trim | Downcase -%}
+    {%- if publicCurrent == 'false' or publicCurrent == 'no' or publicCurrent == 'f' or publicCurrent == 'n' or publicCurrent == '0' -%}{%- assign publicValue = 'False' -%}{%- endif -%}
+{%- endif -%}
 
 {%- comment -%} Keep only checked keywords that belong to the keyword Defined Type {%- endcomment -%}
 {%- sql list:'{{ keywordsIn }}' dt:'{{ keywordTypeId }}' return:'kwRows' -%}
@@ -69,6 +90,7 @@ WHERE DefinedTypeId = @dt
         [[ property name:'Description' ]]{{ description }}[[ endproperty ]]
         [[ attribute key:'Keywords' ]]{{ keywordValue }}[[ endattribute ]]
         [[ attribute key:'Audience' ]]{{ audienceValue }}[[ endattribute ]]
+        [[ attribute key:'IsPublic' ]]{{ publicValue }}[[ endattribute ]]
     {%- endmodifybinaryfile -%}
     {%- assign saveSuccess = ModifyResult.Success -%}
     {%- assign saveError = ModifyResult.ErrorMessage -%}
