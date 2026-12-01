@@ -747,6 +747,7 @@
     document.body.addEventListener('htmx:afterSwap', function (e) {
         var target = e.detail && e.detail.target;
         if (!target || target.id !== 'wti-detail') { return; }
+        if (!e.detail.requestConfig || e.detail.requestConfig.verb === 'get') { target.scrollTop = 0; }
 
         var deleted = target.querySelector('[data-wti-deleted]');
         if (deleted) {
@@ -1010,7 +1011,12 @@
     gap: 12px;
 }
 .wti-detail:empty { display: none; }
-.wti-detail { flex: 0 0 360px; position: sticky; top: 16px; }
+/* The panel scrolls on its own, so GUID, Build URL and Delete are reachable anywhere in the gallery */
+.wti-detail {
+    flex: 0 0 360px; position: sticky; top: 16px;
+    max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain;
+    border-radius: 6px;
+}
 
 /* Build URL button on grid cards and filmstrip thumbnails (sibling of the tile button) */
 .wti-card-wrap { position: relative; display: flex; }
